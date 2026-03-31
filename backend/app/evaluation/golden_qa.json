@@ -1,0 +1,32 @@
+[
+  {
+    "question": "What is the company's remote work policy?",
+    "expected_answer": "The company supports hybrid remote work with a minimum of 2 days in-office per week. Remote work requests must be approved by the direct manager.",
+    "expected_sources": ["company_handbook.md"],
+    "tags": ["policy", "hr"]
+  },
+  {
+    "question": "How do I request annual leave?",
+    "expected_answer": "Annual leave is requested through the HR portal at least 2 weeks in advance. Employees receive 25 days of annual leave plus bank holidays.",
+    "expected_sources": ["company_handbook.md"],
+    "tags": ["policy", "leave"]
+  },
+  {
+    "question": "What are the supported payment methods?",
+    "expected_answer": "The platform supports credit cards (Visa, Mastercard, Amex), bank transfers, PayPal, and Apple Pay. Enterprise customers can also use purchase orders.",
+    "expected_sources": ["product_faq.md"],
+    "tags": ["product", "payments"]
+  },
+  {
+    "question": "What is the SLA for enterprise support?",
+    "expected_answer": "Enterprise customers receive a 99.9% uptime SLA with 4-hour response time for critical issues and 24-hour response for standard issues.",
+    "expected_sources": ["product_faq.md"],
+    "tags": ["product", "support"]
+  },
+  {
+    "question": "How does the onboarding process work for new employees?",
+    "expected_answer": "New employees go through a 2-week onboarding programme including IT setup on day 1, team introductions in week 1, and role-specific training in week 2.",
+    "expected_sources": ["company_handbook.md"],
+    "tags": ["policy", "onboarding"]
+  }
+]

@@ -1,0 +1,152 @@
+# .github/workflows/eval-gate.yml
+# CI pipeline: lint → test → eval quality gate
+# Merges are blocked if RAG evaluation scores drop below thresholds.
+
+name: RAG Quality Gate
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  PYTHON_VERSION: "3.11"
+  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+jobs:
+  # ── Stage 1: Lint & Type Check ──────────────────────────────
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          pip install ruff mypy
+          pip install -r requirements.txt
+
+      - name: Lint with Ruff
+        run: cd backend && ruff check app/ tests/
+
+      - name: Type check
+        run: cd backend && mypy app/ --ignore-missing-imports --no-error-summary
+        continue-on-error: true  # advisory, not blocking
+
+  # ── Stage 2: Unit Tests ─────────────────────────────────────
+  test:
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: |
+          cd backend
+          pytest tests/ -v --tb=short --junitxml=test-results.xml
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: backend/test-results.xml
+
+  # ── Stage 3: RAG Evaluation Quality Gate ────────────────────
+  eval-gate:
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ runner.os }}-hf-models-${{ hashFiles('backend/requirements.txt') }}
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt
+
+      - name: Ingest sample documents
+        run: |
+          cd backend
+          python -m app.ingestion.ingest --docs-dir ../sample_docs
+
+      - name: Run RAG evaluation
+        id: eval
+        run: |
+          cd backend
+          python -m app.evaluation.run_eval --output eval_report.json
+          echo "exit_code=$?" >> $GITHUB_OUTPUT
+
+      - name: Upload eval report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: backend/eval_report.json
+
+      - name: Comment PR with eval results
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = JSON.parse(fs.readFileSync('backend/eval_report.json', 'utf8'));
+
+            const status = report.gate_passed ? '✅ PASSED' : '❌ FAILED';
+            const body = `## RAG Evaluation Report ${status}
+
+            | Metric | Score | Threshold |
+            |--------|-------|-----------|
+            | Faithfulness | ${report.avg_faithfulness.toFixed(4)} | 0.85 |
+            | Relevance | ${report.avg_relevance.toFixed(4)} | 0.80 |
+            | Citation F1 | ${report.avg_citation_f1.toFixed(4)} | 0.75 |
+            | Pass Rate | ${(report.pass_rate * 100).toFixed(1)}% | — |
+
+            **${report.total_questions} questions evaluated**`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+
+      - name: Fail if eval gate failed
+        if: steps.eval.outputs.exit_code != '0'
+        run: |
+          echo "❌ RAG evaluation quality gate FAILED"
+          echo "Check the eval report artifact for details."
+          exit 1
